@@ -937,19 +937,7 @@
   }
 
   async function fetchTronTrc20Inflows(dest, t1, t2) {
-    const rGrid = await fetchJson(`https://api.trongrid.io/v1/accounts/${dest}/transactions/trc20?only_to=true&min_timestamp=${t1}&max_timestamp=${t2}&limit=50`);
-    if (rGrid && !rGrid._error && Array.isArray(rGrid.data)) {
-      return rGrid.data.map(t => ({
-        hash: t.transaction_id || "",
-        from: t.from || "",
-        to: t.to || dest,
-        ts: Number(t.block_timestamp || 0),
-        value: t.value || "0",
-        symbol: String((t.token_info && t.token_info.symbol) || "TRC20"),
-        decimals: Number((t.token_info && t.token_info.decimals) ?? 6)
-      }));
-    }
-    // TronGrid 限流或异常时自动降级到 TronScan 公开接口
+    // 优先使用 TronScan 公开接口（免 Key 且不易触发 429），异常时降级至 TronGrid
     const rScan = await fetchJson(`https://apilist.tronscanapi.com/api/token_trc20/transfers?relatedAddress=${dest}&start_timestamp=${t1}&end_timestamp=${t2}&limit=50`);
     if (rScan && !rScan._error && Array.isArray(rScan.token_transfers)) {
       return rScan.token_transfers
@@ -964,6 +952,67 @@
           decimals: Number((t.tokenInfo && t.tokenInfo.tokenDecimal) ?? 6)
         }));
     }
+    const rGrid = await fetchJson(`https://api.trongrid.io/v1/accounts/${dest}/transactions/trc20?only_to=true&min_timestamp=${t1}&max_timestamp=${t2}&limit=50`);
+    if (rGrid && !rGrid._error && Array.isArray(rGrid.data)) {
+      return rGrid.data.map(t => ({
+        hash: t.transaction_id || "",
+        from: t.from || "",
+        to: t.to || dest,
+        ts: Number(t.block_timestamp || 0),
+        value: t.value || "0",
+        symbol: String((t.token_info && t.token_info.symbol) || "TRC20"),
+        decimals: Number((t.token_info && t.token_info.decimals) ?? 6)
+      }));
+    }
+    return [];
+  }
+
+  async function fetchTronAccountTxs(address, t1, t2, direction = "all") {
+    // 统一规范化输出：{ hash, ts, ctype, owner, target, data, callValue, amount }
+    const tsQuery = (t1 && t2) ? `&start_timestamp=${t1}&end_timestamp=${t2}` : "";
+    const rScan = await fetchJson(`https://apilist.tronscanapi.com/api/transaction?address=${address}${tsQuery}&limit=50`);
+    if (rScan && !rScan._error && Array.isArray(rScan.data)) {
+      const out = [];
+      for (const tx of rScan.data) {
+        const cd = tx.contractData || {};
+        const owner = tx.ownerAddress || cd.owner_address || "";
+        const target = tx.toAddress || cd.contract_address || cd.to_address || "";
+        if (direction === "from" && owner !== address) continue;
+        if (direction === "to" && target !== address) continue;
+        const ctype = tx.contractType === 31 ? "TriggerSmartContract" : (tx.contractType === 1 ? "TransferContract" : String(tx.contractType || ""));
+        out.push({
+          hash: tx.hash || "",
+          ts: Number(tx.timestamp || 0),
+          ctype,
+          owner,
+          target,
+          data: cd.data || (tx.trigger_info && tx.trigger_info.data) || "",
+          callValue: cd.call_value !== undefined ? cd.call_value : (tx.trigger_info && tx.trigger_info.call_value !== undefined ? tx.trigger_info.call_value : 0),
+          amount: cd.amount !== undefined ? cd.amount : undefined
+        });
+      }
+      return out;
+    }
+    // TronScan 不可用时降级至 TronGrid
+    const dirParam = direction === "from" ? "&only_from=true" : (direction === "to" ? "&only_to=true" : "");
+    const gridTs = (t1 && t2) ? `&min_timestamp=${t1}&max_timestamp=${t2}` : "";
+    const rGrid = await fetchJson(`https://api.trongrid.io/v1/accounts/${address}/transactions?limit=50${dirParam}${gridTs}`);
+    if (rGrid && !rGrid._error && Array.isArray(rGrid.data)) {
+      return rGrid.data.map(tx => {
+        const c = (tx.raw_data && tx.raw_data.contract && tx.raw_data.contract[0]) || {};
+        const v = (c.parameter && c.parameter.value) || {};
+        return {
+          hash: tx.txID || "",
+          ts: Number(tx.block_timestamp || 0),
+          ctype: c.type || "",
+          owner: hexToTronBase58(v.owner_address || ""),
+          target: hexToTronBase58(v.contract_address || v.to_address || ""),
+          data: v.data || "",
+          callValue: v.call_value || 0,
+          amount: v.amount
+        };
+      });
+    }
     return [];
   }
 
@@ -973,12 +1022,10 @@
     const t2 = Number(bts) + 30 * 60 * 1000;
     const wantSym = extractBaseSymbol(targetAsset);
     const needTrxNormal = !wantSym || wantSym === "TRX";
-    const [trc20List, rInt, rTrx] = await Promise.all([
+    const [trc20List, rInt, trxInList] = await Promise.all([
       fetchTronTrc20Inflows(dest, t1, t2),
       fetchJson(`https://apilist.tronscanapi.com/api/internal-transaction?address=${dest}&start_timestamp=${t1}&end_timestamp=${t2}&limit=30`),
-      needTrxNormal
-        ? fetchJson(`https://api.trongrid.io/v1/accounts/${dest}/transactions?only_to=true&min_timestamp=${t1}&max_timestamp=${t2}&limit=30`)
-        : Promise.resolve({ data: [] })
+      needTrxNormal ? fetchTronAccountTxs(dest, t1, t2, "to") : Promise.resolve([])
     ]);
 
     const directHits = [];
@@ -1060,27 +1107,23 @@
     }
 
     // 3. 普通 TRX TransferContract 到账（热钱包直付）
-    for (const tx of (rTrx && rTrx.data) || []) {
-      const h = tx.txID || "";
-      if (!h || seen.has(h)) continue;
-      const c = (tx.raw_data && tx.raw_data.contract && tx.raw_data.contract[0]) || {};
-      if (c.type !== "TransferContract") continue;
-      const v = (c.parameter && c.parameter.value) || {};
-      const fromAddr = hexToTronBase58(v.owner_address || "");
+    for (const tx of trxInList) {
+      const h = tx.hash;
+      if (!h || seen.has(h) || tx.ctype !== "TransferContract" || tx.amount === undefined) continue;
+      const fromAddr = tx.owner;
       const knownLabel = TRON_BRIDGERS_KNOWN_SENDERS[fromAddr] || "";
       if (!knownLabel) continue;
-      const valBig = BigInt(v.amount || 0);
-      const ts = Number(tx.block_timestamp || 0);
+      const valBig = BigInt(tx.amount || 0);
       seen.add(h);
       directHits.push({
         matchType: "TRON_BRIDGERS_PAYOUT_MATCH",
         confidence: "HIGH",
-        time: fmtTsMs(ts),
-        deltaSec: Math.round((ts - t1) / 1000),
+        time: fmtTsMs(tx.ts),
+        deltaSec: Math.round((tx.ts - t1) / 1000),
         deltaDir: "after",
         from: fromAddr,
         fromLabel: knownLabel,
-        to: hexToTronBase58(v.to_address || "") || dest,
+        to: tx.target || dest,
         asset: "TRX",
         amount: formatUnitsBigInt(valBig, 6),
         hash: h
@@ -1096,26 +1139,24 @@
     if (!rcpt || !bts || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(rcpt)) return [];
     const t1 = Number(bts) - 30 * 60 * 1000;
     const t2 = Number(bts) + 60 * 1000;
-    const [rOut, swapTrc20List] = await Promise.all([
-      fetchJson(`https://api.trongrid.io/v1/accounts/${rcpt}/transactions?only_from=true&min_timestamp=${t1}&max_timestamp=${t2}&limit=50`),
+    const [outList, swapTrc20List] = await Promise.all([
+      fetchTronAccountTxs(rcpt, t1, t2, "from"),
       fetchTronTrc20Inflows(TRON_BRIDGERS_SWAP_WALLET, t1, t2)
     ]);
     const hits = [];
     const seen = new Set();
 
     // 1. 排查前 30 分钟内同地址调用 Bridgers 合约（swap / swapEth）或直转 TRX 至 BridgersSwap
-    for (const tx of (rOut && rOut.data) || []) {
-      const h = tx.txID || "";
+    for (const tx of outList) {
+      const h = tx.hash;
       if (!h || seen.has(h)) continue;
-      const ts = Number(tx.block_timestamp || 0);
+      const ts = tx.ts;
       if (ts > Number(bts) + 60 * 1000) continue;
-      const c = (tx.raw_data && tx.raw_data.contract && tx.raw_data.contract[0]) || {};
-      const v = (c.parameter && c.parameter.value) || {};
-      const cAddr = hexToTronBase58(v.contract_address || v.to_address || "");
-      const dhex = v.data || "";
-      if (c.type === "TriggerSmartContract" && TRON_BRIDGERS_CONTRACTS[cAddr]) {
+      const cAddr = tx.target;
+      const dhex = tx.data || "";
+      if (tx.ctype === "TriggerSmartContract" && TRON_BRIDGERS_CONTRACTS[cAddr]) {
         const decSwap = decodeBridgersSwapCalldata(dhex, true);
-        const decEth = decodeBridgersSwapEthCalldata(dhex, v.call_value || 0, true);
+        const decEth = decodeBridgersSwapEthCalldata(dhex, tx.callValue || 0, true);
         const dec = decSwap || decEth;
         if (dec) {
           seen.add(h);
@@ -1135,7 +1176,7 @@
             hash: h
           });
         }
-      } else if (c.type === "TransferContract" && cAddr === TRON_BRIDGERS_SWAP_WALLET && v.amount !== undefined) {
+      } else if (tx.ctype === "TransferContract" && cAddr === TRON_BRIDGERS_SWAP_WALLET && tx.amount !== undefined) {
         seen.add(h);
         hits.push({
           matchType: "TRON_SAME_CHAIN_BRIDGERSSWAP_TRX",
@@ -1147,7 +1188,7 @@
           to: TRON_BRIDGERS_SWAP_WALLET,
           toLabel: "BridgersSwap",
           asset: "TRX",
-          amount: formatUnitsBigInt(BigInt(v.amount), 6),
+          amount: formatUnitsBigInt(BigInt(tx.amount), 6),
           hash: h
         });
       }
@@ -1186,34 +1227,31 @@
   }
 
   async function scanTronAddressBridgers(address) {
-    const r = await fetchJson(`https://api.trongrid.io/v1/accounts/${address}/transactions?limit=50`);
+    const txList = await fetchTronAccountTxs(address, null, null, "all");
     const hits = [];
-    for (const tx of (r.data || [])) {
-      const txid = tx.txID || "";
-      const bts = tx.block_timestamp || 0;
-      const c = (tx.raw_data && tx.raw_data.contract && tx.raw_data.contract[0]) || {};
-      const v = (c.parameter && c.parameter.value) || {};
-      if (c.type === "TransferContract") {
-        const toAddr = hexToTronBase58(v.to_address || "");
-        if (toAddr === TRON_BRIDGERS_SWAP_WALLET && v.amount !== undefined) {
+    for (const tx of txList) {
+      const txid = tx.hash;
+      const bts = tx.ts;
+      if (tx.ctype === "TransferContract") {
+        if (tx.target === TRON_BRIDGERS_SWAP_WALLET && tx.amount !== undefined) {
           hits.push({
             direction: "OUT_DIRECT_BRIDGERSSWAP",
             time: fmtTsMs(bts),
             hash: txid,
-            to: toAddr,
+            to: tx.target,
             toLabel: "BridgersSwap 同链/免授权收款地址",
             fromToken: "TRX",
-            fromAmount: formatUnitsBigInt(BigInt(v.amount), 6)
+            fromAmount: formatUnitsBigInt(BigInt(tx.amount), 6)
           });
         }
         continue;
       }
-      if (c.type !== "TriggerSmartContract") continue;
-      const cAddr = hexToTronBase58(v.contract_address || "");
-      const dhex = v.data || "";
+      if (tx.ctype !== "TriggerSmartContract") continue;
+      const cAddr = tx.target;
+      const dhex = tx.data || "";
       if (TRON_BRIDGERS_CONTRACTS[cAddr]) {
         const decSwap = decodeBridgersSwapCalldata(dhex, true);
-        const decEth = decodeBridgersSwapEthCalldata(dhex, v.call_value || 0, true);
+        const decEth = decodeBridgersSwapEthCalldata(dhex, tx.callValue || 0, true);
         const dec = decSwap || decEth;
         const item = {
           direction: "OUT_CONTRACT_SWAP",
