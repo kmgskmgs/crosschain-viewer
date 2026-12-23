@@ -1,0 +1,1403 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CrossChain Viewer — Bridgers 跨链与订单本地核查台</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --card-sub: #f8fafc;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --ok: #059669;
+      --ok-soft: #ecfdf5;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+      --err: #dc2626;
+      --err-soft: #fef2f2;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --card: #111827;
+      --card-sub: #1f2937;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --border: #374151;
+      --accent: #3b82f6;
+      --accent-hover: #60a5fa;
+      --accent-soft: rgba(59, 130, 246, 0.14);
+      --ok: #34d399;
+      --ok-soft: rgba(52, 211, 153, 0.12);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251, 191, 36, 0.12);
+      --err: #f87171;
+      --err-soft: rgba(248, 113, 113, 0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 24px 18px 56px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .brand p {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .header-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+    }
+    .dot-ok {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+    }
+    button {
+      font-family: var(--sans);
+      cursor: pointer;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      transition: all 0.15s ease;
+    }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      padding: 10px 20px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+    button.primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    button.sm {
+      padding: 3px 8px;
+      font-size: 11px;
+      border-radius: 6px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+    }
+    .search-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .search-row input[type="text"] {
+      flex: 1;
+      min-width: 260px;
+      font-family: var(--mono);
+      font-size: 13.5px;
+      padding: 11px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card-sub);
+      color: var(--text);
+      outline: none;
+    }
+    .search-row input[type="text"]:focus {
+      border-color: var(--accent);
+      background: var(--card);
+    }
+    .options-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px dashed var(--border);
+    }
+    .field label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .field input, .field select {
+      width: 100%;
+      font-family: var(--sans);
+      font-size: 12.5px;
+      padding: 7px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--card-sub);
+      color: var(--text);
+      outline: none;
+    }
+    .field input:focus, .field select:focus { border-color: var(--accent); }
+    .hint-bar {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .status-banner {
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 14px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .status-banner.show { display: flex; }
+    .status-banner.info { background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(37, 99, 235, 0.25); }
+    .status-banner.err { background: var(--err-soft); color: var(--err); border: 1px solid rgba(220, 38, 38, 0.25); }
+    .status-banner.ok { background: var(--ok-soft); color: var(--ok); border: 1px solid rgba(5, 150, 105, 0.25); }
+
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .section-head h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .meta-line {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .kv-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 10px 16px;
+    }
+    .kv-item {
+      background: var(--card-sub);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+    }
+    .kv-item .k {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+    .kv-item .v {
+      font-size: 13px;
+      word-break: break-all;
+      font-weight: 500;
+    }
+    .mono { font-family: var(--mono); font-size: 12.5px; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .badge.ok { background: var(--ok-soft); color: var(--ok); }
+    .badge.info { background: var(--accent-soft); color: var(--accent); }
+    .badge.warn { background: var(--warn-soft); color: var(--warn); }
+    .badge.err { background: var(--err-soft); color: var(--err); }
+
+    .order-card {
+      border: 1px solid var(--border);
+      background: var(--card-sub);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+    }
+    .order-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .order-legs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    @media (max-width: 720px) {
+      .order-legs { grid-template-columns: 1fr; }
+    }
+    .leg-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+    }
+    .leg-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .leg-amt {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .row-line {
+      margin: 4px 0;
+      word-break: break-all;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .copy-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    th, td {
+      padding: 9px 10px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: var(--card-sub);
+      color: var(--muted);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    tr:last-child td { border-bottom: none; }
+    footer {
+      margin-top: 28px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1>CrossChain Viewer</h1>
+        <p>Bridgers 跨链与同链闪兑核查台 · 纯前端直连 · 零后端存储</p>
+      </div>
+      <div class="header-actions">
+        <span class="pill"><span class="dot-ok"></span>本地浏览器直连公链与公开接口</span>
+        <button id="themeBtn" type="button">深色模式</button>
+      </div>
+    </header>
+
+    <div class="card">
+      <div class="search-row">
+        <input id="queryInput" type="text" autocomplete="off" spellcheck="false"
+          placeholder="粘贴波场/EVM 交易哈希、钱包地址（T... / 0x...）或 Bridgers 订单号（orderId）" />
+        <button id="searchBtn" class="primary" type="button">立即查询</button>
+        <button id="clearBtn" type="button">清空</button>
+      </div>
+
+      <div class="options-row">
+        <div class="field">
+          <label for="sourceInput">渠道标识 sourceFlag（留空自动探测）</label>
+          <input id="sourceInput" type="text" placeholder="例如 metax 或 metax,bridgers" />
+        </div>
+        <div class="field">
+          <label for="chainSelect">EVM 哈希限定公链</label>
+          <select id="chainSelect">
+            <option value="">自动依次探测（6 条主流 EVM 链）</option>
+            <option value="eth">Ethereum</option>
+            <option value="bsc">BSC (BNB Chain)</option>
+            <option value="base">Base</option>
+            <option value="arb">Arbitrum</option>
+            <option value="pol">Polygon</option>
+            <option value="op">Optimism</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="limitSelect">地址查单条数上限</label>
+          <select id="limitSelect">
+            <option value="20" selected>20 条 / 渠道</option>
+            <option value="50">50 条 / 渠道</option>
+            <option value="100">100 条 / 渠道</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="equipInput">自定义 equipmentNo（可选）</label>
+          <input id="equipInput" type="text" placeholder="默认取发送地址前 32 位" />
+        </div>
+      </div>
+
+      <div class="hint-bar">
+        <span>自动识别：64 位波场哈希 / 0x 66 位 EVM 哈希 / TRON 或 EVM 地址 / Bridgers 订单号（含下划线）</span>
+        <span id="detectedHint">等待输入</span>
+      </div>
+    </div>
+
+    <div id="statusBanner" class="status-banner"></div>
+    <div id="resultRoot"></div>
+
+    <footer>
+      本工具为纯静态前端页面，所有查询均由当前浏览器直接请求公链公共节点（TronGrid / TronScan / 主流 EVM 公共 RPC）及 Bridgers 公开文档接口（api.bridgers.xyz），不经过任何自建中转服务器，不留存查询记录。
+    </footer>
+  </div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------------- 常量定义 ----------------
+  const TRON_USDT = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t";
+  const TRON_BRIDGERS_CONTRACTS = {
+    "TPwezUWpEGmFBENNWJHwXHRG1D2NCEEt5s": "Bridgers TRON 路由合约 (v1)",
+    "TJ4KeiGTvTX4wRUgLARiwr8rGLaurmVkdZ": "Bridgers TRON 主合约 (v2/出币合约)"
+  };
+  const TRON_BRIDGERS_SWAP_WALLET = "THDghuD2M8ZSCZGLEufGMXaB13D4zeCfxu";
+  const EVM_BRIDGERS_CONTRACTS = {
+    "0xc1d13492285eb664951e201bf7c80c7c6318a1b5": "Bridgers EVM 主合约",
+    "0xa18968cc31232724f1dbd0d1e8d0b323d89f3501": "Bridgers Base 合约"
+  };
+  const EVM_CHAINS = {
+    eth:  { name: "Ethereum",  rpc: "https://ethereum-rpc.publicnode.com",    txUrl: "https://etherscan.io/tx/",            addrUrl: "https://etherscan.io/address/" },
+    bsc:  { name: "BSC",       rpc: "https://bsc-dataseed.binance.org",       txUrl: "https://bscscan.com/tx/",             addrUrl: "https://bscscan.com/address/" },
+    base: { name: "Base",      rpc: "https://mainnet.base.org",               txUrl: "https://basescan.org/tx/",            addrUrl: "https://basescan.org/address/" },
+    arb:  { name: "Arbitrum",  rpc: "https://arb1.arbitrum.io/rpc",           txUrl: "https://arbiscan.io/tx/",             addrUrl: "https://arbiscan.io/address/" },
+    pol:  { name: "Polygon",   rpc: "https://polygon-bor-rpc.publicnode.com", txUrl: "https://polygonscan.com/tx/",         addrUrl: "https://polygonscan.com/address/" },
+    op:   { name: "Optimism",  rpc: "https://mainnet.optimism.io",            txUrl: "https://optimistic.etherscan.io/tx/", addrUrl: "https://optimistic.etherscan.io/address/" }
+  };
+  const KNOWN_SOURCE_HINTS = {
+    metax: "OKX Web3 钱包 / OKX DEX（原名 MetaX）",
+    okx: "OKX Web3 / OKX DEX",
+    bridgers: "Bridgers 官方前端",
+    tp: "TokenPocket 钱包",
+    tokenpocket: "TokenPocket 钱包",
+    imtoken: "imToken 钱包",
+    bitkeep: "Bitget Wallet（原 BitKeep）",
+    bitget: "Bitget Wallet",
+    tronlink: "TronLink 波宝钱包",
+    safepal: "SafePal 钱包",
+    swft: "SWFT Blockchain / AllChain Bridge"
+  };
+  const DEFAULT_PROBE_SOURCES = [
+    "metax", "bridgers", "BRIDGERS", "okx", "OKX", "TP", "TokenPocket",
+    "imToken", "Bitget", "bitkeep", "TronLink", "SWFT", "SafePal", "H5"
+  ];
+  const BRIDGERS_SWAP_TOPIC0 = "0x45f377f845e1cc76ae2c08f990e15d58bcb732db46f92a4852b956580c3a162f";
+  const BRIDGERS_API_BASE = "https://api.bridgers.xyz/api/exchangeRecord";
+  const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+  let lastResult = null;
+
+  // ---------------- 纯 JS SHA-256（兼容 https:// 与 file://） ----------------
+  const K256 = new Uint32Array([
+    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+  ]);
+
+  function sha256(msgBytes) {
+    const len = msgBytes.length;
+    const bitLen = len * 8;
+    const paddedLen = ((len + 9 + 63) >> 6) << 6;
+    const buf = new Uint8Array(paddedLen);
+    buf.set(msgBytes);
+    buf[len] = 0x80;
+    const view = new DataView(buf.buffer);
+    view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+    view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+    let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+    let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+    const w = new Uint32Array(64);
+
+    for (let off = 0; off < paddedLen; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const s0 = ((w[i-15] >>> 7) | (w[i-15] << 25)) ^ ((w[i-15] >>> 18) | (w[i-15] << 14)) ^ (w[i-15] >>> 3);
+        const s1 = ((w[i-2] >>> 17) | (w[i-2] << 15)) ^ ((w[i-2] >>> 19) | (w[i-2] << 13)) ^ (w[i-2] >>> 10);
+        w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + K256[i] + w[i]) >>> 0;
+        const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0;
+        d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+    }
+    const out = new Uint8Array(32);
+    const dv = new DataView(out.buffer);
+    [h0, h1, h2, h3, h4, h5, h6, h7].forEach((v, idx) => dv.setUint32(idx * 4, v, false));
+    return out;
+  }
+
+  function hexToBytes(hex) {
+    const clean = hex.replace(/^0x/i, "");
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) {
+      out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+    }
+    return out;
+  }
+
+  function bytesToHex(bytes) {
+    return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function hexToTronBase58(hexAddr) {
+    if (!hexAddr) return "";
+    if (hexAddr.startsWith("T") && hexAddr.length === 34) return hexAddr;
+    let h = hexAddr.toLowerCase().replace(/^0x/, "");
+    if (h.length === 40) h = "41" + h;
+    if (h.length !== 42) return hexAddr;
+    const raw = hexToBytes(h);
+    const chk = sha256(sha256(raw)).slice(0, 4);
+    const full = new Uint8Array(raw.length + 4);
+    full.set(raw);
+    full.set(chk, raw.length);
+    let num = BigInt("0x" + bytesToHex(full));
+    let res = "";
+    while (num > 0n) {
+      const rem = Number(num % 58n);
+      num = num / 58n;
+      res = BASE58_ALPHABET[rem] + res;
+    }
+    for (let i = 0; i < full.length && full[i] === 0; i++) res = "1" + res;
+    return res;
+  }
+
+  // ---------------- BigInt 精确金额格式化 ----------------
+  function formatUnitsBigInt(rawBigInt, decimals, maxFrac = 6) {
+    const neg = rawBigInt < 0n;
+    const v = neg ? -rawBigInt : rawBigInt;
+    const base = 10n ** BigInt(decimals);
+    const whole = v / base;
+    const frac = v % base;
+    const wholeStr = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    if (decimals === 0 || frac === 0n) return (neg ? "-" : "") + wholeStr;
+    let fracStr = frac.toString().padStart(decimals, "0").slice(0, maxFrac).replace(/0+$/, "");
+    return (neg ? "-" : "") + (fracStr ? `${wholeStr}.${fracStr}` : wholeStr);
+  }
+
+  function formatDecimalString(str) {
+    if (str === null || str === undefined || str === "") return "";
+    const s = String(str).trim();
+    const parts = s.split(".");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return parts.length > 1 ? `${parts[0]}.${parts[1].replace(/0+$/, "")}`.replace(/\.$/, "") : parts[0];
+  }
+
+  function nowCnStr() {
+    return fmtTsMs(Date.now()).split(" (")[0];
+  }
+
+  function fmtTsMs(ms) {
+    if (!ms) return "N/A";
+    const dCn = new Date(ms + 8 * 3600 * 1000);
+    const dUtc = new Date(ms);
+    const pad = n => String(n).padStart(2, "0");
+    const fmt = d => `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+    return `${fmt(dCn)} +08 (${fmt(dUtc)} UTC)`;
+  }
+
+  function escHtml(s) {
+    return String(s ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+  }
+
+  // ---------------- ABI 解码 ----------------
+  function parseToTokenField(toToken) {
+    const parts = String(toToken || "").split("|");
+    const sf = parts[1] || "";
+    return {
+      raw: toToken || "",
+      targetAsset: parts[0] || toToken || "",
+      sourceFlag: sf,
+      slippage: parts[2] || "",
+      sourceHint: KNOWN_SOURCE_HINTS[sf.toLowerCase()] || ""
+    };
+  }
+
+  function readUint256(bytes, offset) {
+    return BigInt("0x" + bytesToHex(bytes.slice(offset, offset + 32)));
+  }
+
+  function readDynamicString(bytes, offset) {
+    const len = Number(readUint256(bytes, offset));
+    const slice = bytes.slice(offset + 32, offset + 32 + len);
+    return new TextDecoder("utf-8").decode(slice);
+  }
+
+  function decodeBridgersSwapCalldata(dataHex, isTron) {
+    const h = String(dataHex || "").toLowerCase().replace(/^0x/, "");
+    if (!h.startsWith("9ddf93bb") || h.length < 8 + 320) return null;
+    try {
+      const raw = hexToBytes(h.slice(8));
+      const tok20 = bytesToHex(raw.slice(12, 32));
+      const fromToken = isTron ? hexToTronBase58("41" + tok20) : ("0x" + tok20);
+      const offTo = Number(readUint256(raw, 32));
+      const offDest = Number(readUint256(raw, 64));
+      const fromAmtRaw = readUint256(raw, 96);
+      const minRetRaw = readUint256(raw, 128);
+      const toTokenStr = readDynamicString(raw, offTo);
+      const destStr = readDynamicString(raw, offDest);
+      return {
+        method: "swap",
+        fromToken,
+        toTokenInfo: parseToTokenField(toTokenStr),
+        destination: destStr,
+        fromAmtRaw,
+        minRetRaw
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function decodeBridgersSwapEvent(dataHex) {
+    const h = String(dataHex || "").toLowerCase().replace(/^0x/, "");
+    if (h.length < 6 * 64) return null;
+    try {
+      const raw = hexToBytes(h);
+      const fromToken = "0x" + bytesToHex(raw.slice(12, 32));
+      const offTo = Number(readUint256(raw, 32));
+      const sender = "0x" + bytesToHex(raw.slice(76, 96));
+      const offDest = Number(readUint256(raw, 96));
+      const fromAmtRaw = readUint256(raw, 128);
+      const minRetRaw = readUint256(raw, 160);
+      const toTokenStr = readDynamicString(raw, offTo);
+      const destStr = readDynamicString(raw, offDest);
+      return {
+        event: "Swap",
+        fromToken,
+        sender,
+        toTokenInfo: parseToTokenField(toTokenStr),
+        destination: destStr,
+        fromAmtRaw,
+        minRetRaw
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  // ---------------- 网络请求 ----------------
+  async function fetchJson(url, options = {}, timeoutMs = 15000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, { ...options, signal: ctrl.signal });
+      if (!resp.ok) return { _error: `HTTP ${resp.status}` };
+      return await resp.json();
+    } catch (e) {
+      return { _error: e.name === "AbortError" ? "请求超时" : String(e.message || e) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function postJson(url, body, timeoutMs = 15000) {
+    return fetchJson(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }, timeoutMs);
+  }
+
+  function apiGetOrderById(orderId) {
+    return postJson(`${BRIDGERS_API_BASE}/getTransDataById`, { orderId });
+  }
+
+  function apiGetOrdersByAddress(fromAddress, sourceFlag, equipmentNo, pageSize = 20) {
+    const eq = equipmentNo || fromAddress.slice(0, 32);
+    return postJson(`${BRIDGERS_API_BASE}/getTransData`, {
+      equipmentNo: eq,
+      sourceFlag,
+      fromAddress,
+      pageNo: 1,
+      pageSize
+    });
+  }
+
+  // ---------------- 四类核心查询流程 ----------------
+  async function queryOrderId(orderId) {
+    setStatus("info", `正在查询 Bridgers 订单 ${orderId} ...`);
+    const apiRes = await apiGetOrderById(orderId);
+    return { mode: "order_id", query: orderId, snapshotTime: nowCnStr(), apiRes };
+  }
+
+  async function scanTronAddressBridgers(address) {
+    const r = await fetchJson(`https://api.trongrid.io/v1/accounts/${address}/transactions?limit=50`);
+    const hits = [];
+    for (const tx of (r.data || [])) {
+      const txid = tx.txID || "";
+      const bts = tx.block_timestamp || 0;
+      const c = (tx.raw_data && tx.raw_data.contract && tx.raw_data.contract[0]) || {};
+      if (c.type !== "TriggerSmartContract") continue;
+      const v = (c.parameter && c.parameter.value) || {};
+      const cAddr = hexToTronBase58(v.contract_address || "");
+      const dhex = v.data || "";
+      if (TRON_BRIDGERS_CONTRACTS[cAddr]) {
+        const dec = decodeBridgersSwapCalldata(dhex, true);
+        const item = {
+          direction: "OUT_CONTRACT_SWAP",
+          time: fmtTsMs(bts),
+          hash: txid,
+          contract: cAddr,
+          contractLabel: TRON_BRIDGERS_CONTRACTS[cAddr]
+        };
+        if (dec) {
+          item.fromToken = dec.fromToken === TRON_USDT ? "USDT(TRC20)" : dec.fromToken;
+          item.fromAmount = formatUnitsBigInt(dec.fromAmtRaw, 6);
+          item.minReturn = formatUnitsBigInt(dec.minRetRaw, 6);
+          item.toToken = dec.toTokenInfo.raw;
+          item.sourceFlag = dec.toTokenInfo.sourceFlag;
+          item.sourceHint = dec.toTokenInfo.sourceHint;
+          item.destination = dec.destination;
+        }
+        hits.push(item);
+      } else if (cAddr === TRON_USDT && dhex.toLowerCase().startsWith("a9059cbb") && dhex.length >= 136) {
+        const rcpt = hexToTronBase58("41" + dhex.slice(32, 72));
+        if (rcpt === TRON_BRIDGERS_SWAP_WALLET) {
+          const amt = formatUnitsBigInt(BigInt("0x" + dhex.slice(72, 136)), 6);
+          hits.push({
+            direction: "OUT_DIRECT_BRIDGERSSWAP",
+            time: fmtTsMs(bts),
+            hash: txid,
+            to: rcpt,
+            toLabel: "BridgersSwap 同链/免授权收款地址",
+            fromToken: "USDT(TRC20)",
+            fromAmount: amt
+          });
+        }
+      }
+    }
+    return hits;
+  }
+
+  async function queryAddressOrders(address, sources, equipmentNo, pageSize) {
+    const probeList = (sources && sources.length) ? sources : DEFAULT_PROBE_SOURCES;
+    setStatus("info", `正在查询地址 ${address}，并发探测 ${probeList.length} 个渠道...`);
+    const matched = [];
+    const seen = new Set();
+    const hitSources = [];
+    const errors = [];
+
+    const apiPromises = probeList.map(sf =>
+      apiGetOrdersByAddress(address, sf, equipmentNo, pageSize).then(res => ({ sf, res }))
+    );
+    const tronPromise = (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address))
+      ? scanTronAddressBridgers(address)
+      : Promise.resolve([]);
+
+    const [apiResults, tronOnchain] = await Promise.all([Promise.all(apiPromises), tronPromise]);
+
+    for (const { sf, res } of apiResults) {
+      if (res._error) {
+        errors.push(`${sf}: ${res._error}`);
+        continue;
+      }
+      const list = (res.data && res.data.list) || [];
+      if (list.length > 0) {
+        hitSources.push(`${sf} (${list.length}条)`);
+        for (const it of list) {
+          const idKey = it.orderId || it.id;
+          if (!seen.has(idKey)) {
+            seen.add(idKey);
+            matched.push(it);
+          }
+        }
+      }
+    }
+    matched.sort((a, b) => String(b.createTime || "").localeCompare(String(a.createTime || "")));
+
+    return {
+      mode: "address",
+      query: address,
+      snapshotTime: nowCnStr(),
+      probedSources: probeList,
+      hitSources,
+      apiOrders: matched,
+      apiErrors: errors,
+      tronOnchain
+    };
+  }
+
+  async function queryTronTx(txHash) {
+    setStatus("info", `正在从 TronGrid 拉取波场交易 ${txHash.slice(0, 14)}...`);
+    const [tx, info] = await Promise.all([
+      postJson("https://api.trongrid.io/wallet/gettransactionbyid", { value: txHash, visible: true }),
+      postJson("https://api.trongrid.io/wallet/gettransactioninfobyid", { value: txHash })
+    ]);
+    if (!tx || !tx.raw_data) {
+      return { mode: "tron_tx", query: txHash, snapshotTime: nowCnStr(), error: "未在 TronGrid 查到该交易哈希，请检查哈希或网络连通性。" };
+    }
+    const raw = tx.raw_data;
+    const bts = info.blockTimeStamp || raw.timestamp;
+    const c = (raw.contract && raw.contract[0]) || {};
+    const ctype = c.type || "";
+    const val = (c.parameter && c.parameter.value) || {};
+    const owner = hexToTronBase58(val.owner_address || "");
+    const target = hexToTronBase58(val.contract_address || val.to_address || "");
+    const dhex = val.data || "";
+
+    const out = {
+      mode: "tron_tx",
+      query: txHash,
+      snapshotTime: nowCnStr(),
+      blockNumber: info.blockNumber,
+      time: fmtTsMs(bts),
+      status: (tx.ret && tx.ret[0] && tx.ret[0].contractRet) || "UNKNOWN",
+      contractType: ctype,
+      owner,
+      target,
+      expMinusTs: (raw.expiration && raw.timestamp) ? ((raw.expiration - raw.timestamp) / 1000).toFixed(2) : null,
+      role: "TRON_GENERAL_TX",
+      decoded: null,
+      counterparts: [],
+      apiMatch: null
+    };
+
+    // 1. Bridgers 出桥合约调用
+    if (TRON_BRIDGERS_CONTRACTS[target] && dhex.toLowerCase().startsWith("9ddf93bb")) {
+      out.role = "TRON_BRIDGERS_OUTBOUND_SWAP";
+      const dec = decodeBridgersSwapCalldata(dhex, true);
+      if (dec) {
+        out.decoded = {
+          fromTokenSymbol: dec.fromToken === TRON_USDT ? "USDT(TRC20)" : dec.fromToken,
+          fromAmount: formatUnitsBigInt(dec.fromAmtRaw, 6),
+          minReturn: formatUnitsBigInt(dec.minRetRaw, 6),
+          toTokenInfo: dec.toTokenInfo,
+          destination: dec.destination
+        };
+        const sf = dec.toTokenInfo.sourceFlag;
+        if (sf) {
+          setStatus("info", `已解码出桥参数（渠道 ${sf}），正在联动 Bridgers API 匹配订单号与目标链哈希...`);
+          const apiRes = await apiGetOrdersByAddress(owner, sf, null, 50);
+          for (const it of ((apiRes.data && apiRes.data.list) || [])) {
+            if ((it.hash || "").toLowerCase() === txHash.toLowerCase()) {
+              out.apiMatch = it;
+              break;
+            }
+          }
+        }
+      }
+      return out;
+    }
+
+    // 2. Bridgers 波场出币交易
+    if (TRON_BRIDGERS_CONTRACTS[target] && (dhex.toLowerCase().startsWith("4782f779") || (info.internal_transactions && info.internal_transactions.length))) {
+      out.role = "TRON_BRIDGERS_PAYOUT";
+      const payouts = [];
+      for (const itx of (info.internal_transactions || [])) {
+        const rcpt = hexToTronBase58(itx.transferTo_address || "");
+        for (const cv of (itx.callValueInfo || [])) {
+          if (cv.callValue !== undefined) {
+            payouts.push({ recipient: rcpt, asset: "TRX", amount: formatUnitsBigInt(BigInt(cv.callValue), 6) });
+          }
+        }
+      }
+      out.decoded = { payouts };
+      if (payouts.length && bts) {
+        const rcpt = payouts[0].recipient;
+        setStatus("info", `已识别 Bridgers 出币至 ${rcpt}，正在反查前 15 分钟波场同链 BridgersSwap 输入...`);
+        const t1 = Number(bts) - 15 * 60 * 1000;
+        const t2 = Number(bts) + 60 * 1000;
+        const rIn = await fetchJson(`https://api.trongrid.io/v1/accounts/${TRON_BRIDGERS_SWAP_WALLET}/transactions/trc20?only_to=true&min_timestamp=${t1}&max_timestamp=${t2}&limit=50`);
+        for (const t of (rIn.data || [])) {
+          if (t.from === rcpt) {
+            const ti = t.token_info || {};
+            const decN = Number(ti.decimals ?? 6);
+            out.counterparts.push({
+              matchType: "TRON_SAME_CHAIN_BRIDGERSSWAP",
+              time: fmtTsMs(t.block_timestamp),
+              deltaSec: Math.round((Number(bts) - Number(t.block_timestamp)) / 1000),
+              from: t.from,
+              to: TRON_BRIDGERS_SWAP_WALLET,
+              toLabel: "BridgersSwap",
+              asset: ti.symbol || "TRC20",
+              amount: formatUnitsBigInt(BigInt(t.value || "0"), decN),
+              hash: t.transaction_id
+            });
+          }
+        }
+      }
+      return out;
+    }
+
+    // 3. 普通 TRC20 USDT 转账（含直转 BridgersSwap）
+    if (target === TRON_USDT && dhex.toLowerCase().startsWith("a9059cbb") && dhex.length >= 136) {
+      const rcpt = hexToTronBase58("41" + dhex.slice(32, 72));
+      const amt = formatUnitsBigInt(BigInt("0x" + dhex.slice(72, 136)), 6);
+      out.decoded = { method: "TRC20.transfer", from: owner, to: rcpt, asset: "USDT(TRC20)", amount: amt };
+      if (rcpt === TRON_BRIDGERS_SWAP_WALLET) {
+        out.role = "TRON_BRIDGERSSWAP_DIRECT_INBOUND";
+        setStatus("info", "已识别为 BridgersSwap 免授权闪兑输入端，正在顺查后 15 分钟出币交易...");
+        const rInt = await fetchJson(`https://apilist.tronscanapi.com/api/internal-transaction?limit=20&start=0&address=${owner}`);
+        for (const it of (rInt.data || [])) {
+          const its = Number(it.timestamp || 0);
+          if (bts && its >= Number(bts) && (its - Number(bts)) <= 15 * 60 * 1000 && TRON_BRIDGERS_CONTRACTS[it.from]) {
+            out.counterparts.push({
+              matchType: "TRON_BRIDGERS_PAYOUT_MATCH",
+              time: fmtTsMs(its),
+              deltaSec: Math.round((its - Number(bts)) / 1000),
+              from: it.from,
+              to: it.to,
+              hash: it.hash
+            });
+          }
+        }
+      } else {
+        out.role = "TRON_TRC20_TRANSFER";
+      }
+      return out;
+    }
+
+    if (ctype === "TransferContract" && val.amount !== undefined) {
+      out.role = "TRON_TRX_TRANSFER";
+      out.decoded = { from: owner, to: target, asset: "TRX", amount: formatUnitsBigInt(BigInt(val.amount), 6) };
+    }
+    return out;
+  }
+
+  async function queryEvmTx(txHash, limitChain) {
+    const keys = limitChain ? [limitChain] : Object.keys(EVM_CHAINS);
+    for (const key of keys) {
+      const cfg = EVM_CHAINS[key];
+      if (!cfg) continue;
+      setStatus("info", `正在 ${cfg.name} 链查询交易 ${txHash.slice(0, 14)}...`);
+      const rTx = await postJson(cfg.rpc, { jsonrpc: "2.0", id: 1, method: "eth_getTransactionByHash", params: [txHash] }, 10000);
+      const tx = rTx && rTx.result;
+      if (!tx) continue;
+
+      const rRcpt = await postJson(cfg.rpc, { jsonrpc: "2.0", id: 2, method: "eth_getTransactionReceipt", params: [txHash] }, 10000);
+      const rcpt = (rRcpt && rRcpt.result) || {};
+      const blkNum = tx.blockNumber ? parseInt(tx.blockNumber, 16) : null;
+      let bts = null;
+      if (blkNum) {
+        const rBlk = await postJson(cfg.rpc, { jsonrpc: "2.0", id: 3, method: "eth_getBlockByNumber", params: [tx.blockNumber, false] }, 10000);
+        if (rBlk && rBlk.result && rBlk.result.timestamp) {
+          bts = parseInt(rBlk.result.timestamp, 16) * 1000;
+        }
+      }
+      const events = [];
+      for (const lg of (rcpt.logs || [])) {
+        if (lg.topics && lg.topics[0] && lg.topics[0].toLowerCase() === BRIDGERS_SWAP_TOPIC0) {
+          const ev = decodeBridgersSwapEvent(lg.data || "");
+          if (ev) events.push(ev);
+        }
+      }
+      const decCall = decodeBridgersSwapCalldata(tx.input || "", false);
+      let apiMatch = null;
+      const sf = (decCall && decCall.toTokenInfo.sourceFlag) || (events[0] && events[0].toTokenInfo.sourceFlag) || "";
+      if (sf && tx.from) {
+        setStatus("info", `已解码 ${cfg.name} Bridgers 交易（渠道 ${sf}），正在匹配 API 订单...`);
+        const apiRes = await apiGetOrdersByAddress(tx.from, sf, null, 50);
+        for (const it of ((apiRes.data && apiRes.data.list) || [])) {
+          if ((it.hash || "").toLowerCase() === txHash.toLowerCase()) {
+            apiMatch = it;
+            break;
+          }
+        }
+      }
+      return {
+        mode: "evm_tx",
+        chainKey: key,
+        chainName: cfg.name,
+        txUrlPrefix: cfg.txUrl,
+        addrUrlPrefix: cfg.addrUrl,
+        query: txHash,
+        snapshotTime: nowCnStr(),
+        blockNumber: blkNum,
+        time: fmtTsMs(bts),
+        status: rcpt.status === "0x1" ? "SUCCESS" : (rcpt.status || "UNKNOWN"),
+        from: tx.from,
+        to: tx.to,
+        toLabel: EVM_BRIDGERS_CONTRACTS[(tx.to || "").toLowerCase()] || "",
+        nativeValue: formatUnitsBigInt(BigInt(tx.value || "0x0"), 18),
+        decCall,
+        events,
+        apiMatch
+      };
+    }
+    return { mode: "evm_tx", query: txHash, snapshotTime: nowCnStr(), error: `在 ${keys.map(k => EVM_CHAINS[k]?.name || k).join(" / ")} 链上未找到该交易哈希。` };
+  }
+
+  // ---------------- 链接与复制辅助 ----------------
+  function explorerTxLink(chainName, hash) {
+    if (!hash) return "";
+    const c = String(chainName || "").toUpperCase();
+    if (c.includes("TRON") || c === "TRX") return `https://tronscan.org/#/transaction/${hash}`;
+    if (c.includes("BASE")) return `https://basescan.org/tx/${hash}`;
+    if (c.includes("BSC") || c.includes("BNB")) return `https://bscscan.com/tx/${hash}`;
+    if (c.includes("ARB")) return `https://arbiscan.io/tx/${hash}`;
+    if (c.includes("POL") || c.includes("MATIC")) return `https://polygonscan.com/tx/${hash}`;
+    if (c.includes("OP")) return `https://optimistic.etherscan.io/tx/${hash}`;
+    if (c.includes("ETH")) return `https://etherscan.io/tx/${hash}`;
+    if (c.includes("SOL")) return `https://solscan.io/tx/${hash}`;
+    return "";
+  }
+
+  function renderHashWithCopy(val, url) {
+    if (!val) return `<span class="muted">-</span>`;
+    const linkPart = url ? `<a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer" class="mono">${escHtml(val)}</a>` : `<span class="mono">${escHtml(val)}</span>`;
+    return `<span class="copy-wrap">${linkPart}<button type="button" class="sm copy-btn" data-copy="${escHtml(val)}">复制</button></span>`;
+  }
+
+  function renderOrderCard(o, idx) {
+    const src = o.source || "";
+    const hint = KNOWN_SOURCE_HINTS[src.toLowerCase()] || "";
+    const srcText = hint ? `${src}（${hint}）` : (src || "-");
+    const statusCls = o.status === "receive_complete" ? "ok" : (o.refundHash ? "warn" : "info");
+    const fromLink = o.depositHashExplore || explorerTxLink(o.fromChain, o.hash);
+    const toLink = o.receiveHashExplore || explorerTxLink(o.toChain, o.toHash);
+    return `
+      <div class="order-card">
+        <div class="order-top">
+          <div>
+            ${idx ? `<span class="badge info">#${idx}</span> ` : ""}
+            <strong>订单号：</strong>${renderHashWithCopy(o.orderId || "", "")}
+          </div>
+          <div>
+            <span class="badge ${statusCls}">${escHtml(o.status || "unknown")}</span>
+            <span class="meta-line" style="margin-left:8px;">创建 ${escHtml(o.createTime || "-")} ｜ 完成 ${escHtml(o.finishTime || "-")}</span>
+          </div>
+        </div>
+        <div class="order-legs">
+          <div class="leg-box">
+            <div class="leg-title">源链转出 · ${escHtml(o.fromChain || "-")}</div>
+            <div class="leg-amt">${escHtml(formatDecimalString(o.fromTokenAmount))} ${escHtml(o.fromCoinCode || "")}</div>
+            <div class="row-line"><span class="meta-line">发送地址：</span>${renderHashWithCopy(o.fromAddress || "", "")}</div>
+            <div class="row-line"><span class="meta-line">源链哈希：</span>${renderHashWithCopy(o.hash || "", fromLink)}</div>
+          </div>
+          <div class="leg-box">
+            <div class="leg-title">目标链到账 · ${escHtml(o.toChain || "-")}</div>
+            <div class="leg-amt">${escHtml(formatDecimalString(o.toTokenAmount))} ${escHtml(o.toCoinCode || "")}</div>
+            <div class="row-line"><span class="meta-line">接收地址：</span>${renderHashWithCopy(o.toAddress || "", "")}</div>
+            <div class="row-line"><span class="meta-line">目标哈希：</span>${renderHashWithCopy(o.toHash || "", toLink)}</div>
+          </div>
+        </div>
+        <div class="meta-line" style="margin-top:8px;">
+          渠道标识：<strong>${escHtml(srcText)}</strong> ｜ platformSource：<code>${escHtml(o.platformSource || "-")}</code> ｜ 费率：${escHtml(o.fee || "-")} ｜ equipmentNo：<code class="mono">${escHtml(o.equipmentNo || "-")}</code>
+          ${o.refundHash ? `<div style="margin-top:4px;color:var(--warn);">退款哈希：${renderHashWithCopy(o.refundHash, o.refundHashExplore || "")}（原因：${escHtml(o.refundReason || "-")}）</div>` : ""}
+        </div>
+      </div>`;
+  }
+
+  // ---------------- 渲染结果 ----------------
+  function renderResult(res) {
+    lastResult = res;
+    const root = document.getElementById("resultRoot");
+    if (res.error) {
+      setStatus("err", res.error);
+      root.innerHTML = "";
+      return;
+    }
+
+    const exportOrders = extractExportRows(res);
+    const exportBtns = `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${exportOrders.length ? `<button type="button" id="btnExportCsv">导出 CSV（${exportOrders.length}条）</button>` : ""}
+        <button type="button" id="btnExportJson">导出 JSON</button>
+      </div>`;
+
+    let html = "";
+
+    if (res.mode === "order_id") {
+      const api = res.apiRes || {};
+      const ok = api.resCode === 100 && api.data;
+      setStatus(ok ? "ok" : "err", ok ? "已查询到 Bridgers 订单详情" : `未查到该订单（resCode=${api.resCode ?? "ERR"}，${api.resMsg || api._error || ""}）`);
+      html = `
+        <div class="card">
+          <div class="section-head">
+            <div><h2>Bridgers 单笔订单详情</h2><div class="meta-line">快照时间：${escHtml(res.snapshotTime)}</div></div>
+            ${exportBtns}
+          </div>
+          ${ok ? renderOrderCard(api.data, null) : `<div class="meta-line">接口返回：<code>${escHtml(JSON.stringify(api))}</code></div>`}
+        </div>`;
+    } else if (res.mode === "address") {
+      const totalApi = res.apiOrders.length;
+      const totalChain = res.tronOnchain.length;
+      setStatus("ok", `查询完成：Bridgers 公开 API 命中 ${totalApi} 条订单` + (totalChain ? `，TRON 链上直接交互命中 ${totalChain} 条` : ""));
+      html = `
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h2>地址查询汇总 · <span class="mono">${escHtml(res.query)}</span></h2>
+              <div class="meta-line">快照时间：${escHtml(res.snapshotTime)} ｜ 命中渠道：${escHtml(res.hitSources.join("，") || "无")}</div>
+            </div>
+            ${exportBtns}
+          </div>
+          ${totalApi > 0
+            ? res.apiOrders.map((o, i) => renderOrderCard(o, i + 1)).join("")
+            : `<div class="meta-line">公开 API 未匹配到该地址订单（已探测：${escHtml(res.probedSources.join(", "))}）。如已知特定渠道或 equipmentNo，可在上方填入后重试。</div>`}
+        </div>`;
+
+      if (totalChain > 0) {
+        const rows = res.tronOnchain.map((it, i) => `
+          <tr>
+            <td>${i + 1}</td>
+            <td style="white-space:nowrap;">${escHtml(it.time.split(" (")[0])}</td>
+            <td><span class="badge info">${escHtml(it.direction === "OUT_CONTRACT_SWAP" ? "合约出桥" : "直转BridgersSwap")}</span></td>
+            <td><strong>${escHtml(it.fromAmount || "-")}</strong> ${escHtml(it.fromToken || "")}</td>
+            <td>${escHtml(it.toToken || it.toLabel || "-")} ${it.sourceHint ? `<div class="meta-line">${escHtml(it.sourceHint)}</div>` : ""}</td>
+            <td>${renderHashWithCopy(it.destination || it.to || "", "")}</td>
+            <td>${renderHashWithCopy(it.hash, explorerTxLink("TRON", it.hash))}</td>
+          </tr>`).join("");
+        html += `
+          <div class="card">
+            <div class="section-head">
+              <div><h2>TRON 链上 Bridgers 直接交互（最近 50 笔内命中 ${totalChain} 条）</h2><div class="meta-line">直接从波场链上原始交易解码，不依赖 Bridgers API 渠道匹配</div></div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>时间 (+08)</th><th>类型</th><th>源资产</th><th>目标 / 渠道</th><th>目标接收地址</th><th>波场哈希</th></tr></thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+          </div>`;
+      }
+    } else if (res.mode === "tron_tx") {
+      setStatus("ok", `波场交易解析完成 · 识别角色：${res.role}`);
+      const kv = [
+        ["波场哈希", renderHashWithCopy(res.query, explorerTxLink("TRON", res.query))],
+        ["区块高度 / 状态", `${escHtml(res.blockNumber ?? "-")} ｜ <span class="badge ${res.status === "SUCCESS" ? "ok" : "warn"}">${escHtml(res.status)}</span>`],
+        ["上链时间", escHtml(res.time)],
+        ["识别角色", `<span class="badge info">${escHtml(res.role)}</span>`],
+        ["发起地址 (owner)", renderHashWithCopy(res.owner, `https://tronscan.org/#/address/${res.owner}`)],
+        ["目标合约 / 地址", renderHashWithCopy(res.target, `https://tronscan.org/#/address/${res.target}`) + (TRON_BRIDGERS_CONTRACTS[res.target] ? `<div class="meta-line">${escHtml(TRON_BRIDGERS_CONTRACTS[res.target])}</div>` : "")],
+        ["交易构造窗口", res.expMinusTs !== null ? `${escHtml(res.expMinusTs)} 秒（expiration - timestamp）` : "-"]
+      ];
+      let detailBlock = "";
+      if (res.role === "TRON_BRIDGERS_OUTBOUND_SWAP" && res.decoded) {
+        const ti = res.decoded.toTokenInfo;
+        detailBlock = `
+          <div class="card">
+            <div class="section-head"><h2>Bridgers 出桥合约参数解码（链上原始 calldata）</h2></div>
+            <div class="kv-grid">
+              <div class="kv-item"><div class="k">源资产与数量</div><div class="v">${escHtml(res.decoded.fromAmount)} ${escHtml(res.decoded.fromTokenSymbol)}</div></div>
+              <div class="kv-item"><div class="k">目标资产 / 链</div><div class="v">${escHtml(ti.targetAsset)} <span class="meta-line">(${escHtml(ti.raw)})</span></div></div>
+              <div class="kv-item"><div class="k">渠道标识 (sourceFlag)</div><div class="v"><span class="badge ok">${escHtml(ti.sourceFlag || "无")}</span> ${escHtml(ti.sourceHint || "")}</div></div>
+              <div class="kv-item"><div class="k">最低到账 (minReturn)</div><div class="v">${escHtml(res.decoded.minReturn)}</div></div>
+              <div class="kv-item" style="grid-column:1 / -1;"><div class="k">目标链收款地址 (destination)</div><div class="v">${renderHashWithCopy(res.decoded.destination, "")}</div></div>
+            </div>
+          </div>`;
+      } else if (res.role === "TRON_BRIDGERS_PAYOUT" && res.decoded) {
+        const plist = (res.decoded.payouts || []).map(p =>
+          `<div class="kv-item"><div class="k">收款地址</div><div class="v">${renderHashWithCopy(p.recipient, `https://tronscan.org/#/address/${p.recipient}`)}</div></div>
+           <div class="kv-item"><div class="k">出币金额</div><div class="v"><strong>${escHtml(p.amount)} ${escHtml(p.asset)}</strong></div></div>`
+        ).join("");
+        detailBlock = `<div class="card"><div class="section-head"><h2>Bridgers 波场出币明细</h2></div><div class="kv-grid">${plist}</div></div>`;
+      } else if (res.decoded) {
+        detailBlock = `
+          <div class="card">
+            <div class="section-head"><h2>交易转账解码</h2></div>
+            <div class="kv-grid">
+              <div class="kv-item"><div class="k">发送方</div><div class="v">${renderHashWithCopy(res.decoded.from, `https://tronscan.org/#/address/${res.decoded.from}`)}</div></div>
+              <div class="kv-item"><div class="k">接收方</div><div class="v">${renderHashWithCopy(res.decoded.to, `https://tronscan.org/#/address/${res.decoded.to}`)}${res.decoded.to === TRON_BRIDGERS_SWAP_WALLET ? `<div class="meta-line">BridgersSwap 同链/免授权收款地址</div>` : ""}</div></div>
+              <div class="kv-item"><div class="k">资产与金额</div><div class="v"><strong>${escHtml(res.decoded.amount)} ${escHtml(res.decoded.asset)}</strong></div></div>
+            </div>
+          </div>`;
+      }
+
+      let cpBlock = "";
+      if (res.counterparts.length > 0) {
+        cpBlock = `
+          <div class="card">
+            <div class="section-head"><h2>自动匹配到的另一端交易（${res.counterparts.length} 条）</h2></div>
+            ${res.counterparts.map((c, i) => `
+              <div class="order-card">
+                <div class="order-top">
+                  <div><span class="badge ok">匹配 #${i + 1} · ${escHtml(c.matchType)}</span></div>
+                  <div class="meta-line">${escHtml(c.time)} ｜ 时间差：${escHtml(c.deltaSec)} 秒</div>
+                </div>
+                <div class="row-line"><span class="meta-line">方向：</span>${renderHashWithCopy(c.from, `https://tronscan.org/#/address/${c.from}`)} ➔ ${renderHashWithCopy(c.to, `https://tronscan.org/#/address/${c.to}`)} ${c.toLabel ? `<span class="badge info">${escHtml(c.toLabel)}</span>` : ""}</div>
+                ${c.amount ? `<div class="row-line"><span class="meta-line">金额：</span><strong>${escHtml(c.amount)} ${escHtml(c.asset)}</strong></div>` : ""}
+                <div class="row-line"><span class="meta-line">对应哈希：</span>${renderHashWithCopy(c.hash, explorerTxLink("TRON", c.hash))}</div>
+              </div>`).join("")}
+          </div>`;
+      } else if (res.role === "TRON_BRIDGERS_PAYOUT") {
+        cpBlock = `<div class="card"><div class="section-head"><h2>同链 BridgersSwap 反查</h2></div><div class="meta-line">前 15 分钟内未在波场 BridgersSwap（${TRON_BRIDGERS_SWAP_WALLET}）发现同地址转入，该笔更可能由其他公链跨链进入。</div></div>`;
+      }
+
+      const apiBlock = res.apiMatch
+        ? `<div class="card"><div class="section-head"><h2>Bridgers 公开 API 订单匹配结果</h2></div>${renderOrderCard(res.apiMatch, null)}</div>`
+        : "";
+
+      html = `
+        <div class="card">
+          <div class="section-head">
+            <div><h2>波场交易概览</h2><div class="meta-line">快照时间：${escHtml(res.snapshotTime)}</div></div>
+            ${exportBtns}
+          </div>
+          <div class="kv-grid">${kv.map(([k, v]) => `<div class="kv-item"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("")}</div>
+        </div>
+        ${detailBlock}${cpBlock}${apiBlock}`;
+    } else if (res.mode === "evm_tx") {
+      setStatus("ok", `已在 ${res.chainName} 链查到该交易`);
+      const kv = [
+        ["公链 / 区块 / 状态", `${escHtml(res.chainName)} ｜ #${escHtml(res.blockNumber ?? "-")} ｜ <span class="badge ${res.status === "SUCCESS" ? "ok" : "warn"}">${escHtml(res.status)}</span>`],
+        ["上链时间", escHtml(res.time)],
+        ["交易哈希", renderHashWithCopy(res.query, res.txUrlPrefix + res.query)],
+        ["发起地址 (from)", renderHashWithCopy(res.from, res.addrUrlPrefix + res.from)],
+        ["目标合约 (to)", renderHashWithCopy(res.to, res.addrUrlPrefix + res.to) + (res.toLabel ? `<div class="meta-line">${escHtml(res.toLabel)}</div>` : "")],
+        ["原生币转账额", escHtml(res.nativeValue)]
+      ];
+      let evHtml = "";
+      const list = [];
+      if (res.decCall) list.push({ title: "Bridgers Calldata 解码", ti: res.decCall.toTokenInfo, fromToken: res.decCall.fromToken, dest: res.decCall.destination, rawAmt: res.decCall.fromAmtRaw.toString() });
+      for (const ev of res.events) list.push({ title: "Swap 事件日志解码", ti: ev.toTokenInfo, fromToken: ev.fromToken, dest: ev.destination, rawAmt: ev.fromAmtRaw.toString() });
+      if (list.length) {
+        evHtml = list.map(x => `
+          <div class="card">
+            <div class="section-head"><h2>${escHtml(x.title)}</h2></div>
+            <div class="kv-grid">
+              <div class="kv-item"><div class="k">源代币合约 (fromToken)</div><div class="v">${renderHashWithCopy(x.fromToken, "")}</div></div>
+              <div class="kv-item"><div class="k">原始数量 (最小单位)</div><div class="v mono">${escHtml(x.rawAmt)}</div></div>
+              <div class="kv-item"><div class="k">目标资产 / 链</div><div class="v">${escHtml(x.ti.targetAsset)} <span class="meta-line">(${escHtml(x.ti.raw)})</span></div></div>
+              <div class="kv-item"><div class="k">渠道标识 (sourceFlag)</div><div class="v"><span class="badge ok">${escHtml(x.ti.sourceFlag || "无")}</span> ${escHtml(x.ti.sourceHint || "")}</div></div>
+              <div class="kv-item" style="grid-column:1 / -1;"><div class="k">目标链收款地址 (destination)</div><div class="v">${renderHashWithCopy(x.dest, "")}</div></div>
+            </div>
+          </div>`).join("");
+      }
+      const apiBlock = res.apiMatch
+        ? `<div class="card"><div class="section-head"><h2>Bridgers 公开 API 订单匹配结果</h2></div>${renderOrderCard(res.apiMatch, null)}</div>`
+        : "";
+      html = `
+        <div class="card">
+          <div class="section-head">
+            <div><h2>${escHtml(res.chainName)} 交易概览</h2><div class="meta-line">快照时间：${escHtml(res.snapshotTime)}</div></div>
+            ${exportBtns}
+          </div>
+          <div class="kv-grid">${kv.map(([k, v]) => `<div class="kv-item"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("")}</div>
+        </div>
+        ${evHtml}${apiBlock}`;
+    }
+
+    root.innerHTML = html;
+    bindResultActions();
+  }
+
+  function extractExportRows(res) {
+    if (!res) return [];
+    if (res.mode === "address") return res.apiOrders || [];
+    if (res.mode === "order_id" && res.apiRes && res.apiRes.data) return [res.apiRes.data];
+    if (res.apiMatch) return [res.apiMatch];
+    return [];
+  }
+
+  function downloadBlob(filename, content, mime) {
+    const blob = new Blob([content], { type: mime });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 300);
+  }
+
+  function exportCsvNow() {
+    const rows = extractExportRows(lastResult);
+    if (!rows.length) return;
+    const cols = [
+      "orderId","status","createTime","finishTime","source","platformSource",
+      "fromChain","fromCoinCode","fromTokenAmount","fromAddress","hash",
+      "toChain","toCoinCode","toTokenAmount","toAddress","toHash",
+      "fee","equipmentNo","refundHash","refundReason"
+    ];
+    const escCsv = v => {
+      const s = String(v ?? "");
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = [cols.join(",")];
+    for (const r of rows) lines.push(cols.map(c => escCsv(r[c])).join(","));
+    const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    downloadBlob(`bridgers-orders-${ts}.csv`, "\uFEFF" + lines.join("\r\n"), "text/csv;charset=utf-8");
+  }
+
+  function exportJsonNow() {
+    if (!lastResult) return;
+    const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    const safeJson = JSON.stringify(lastResult, (_, v) => typeof v === "bigint" ? v.toString() : v, 2);
+    downloadBlob(`crosschain-query-${ts}.json`, safeJson, "application/json;charset=utf-8");
+  }
+
+  function bindResultActions() {
+    document.querySelectorAll(".copy-btn").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const text = btn.getAttribute("data-copy") || "";
+        try {
+          await navigator.clipboard.writeText(text);
+          const old = btn.textContent;
+          btn.textContent = "已复制";
+          setTimeout(() => { btn.textContent = old; }, 1200);
+        } catch {
+          prompt("请手动复制：", text);
+        }
+      });
+    });
+    const csvBtn = document.getElementById("btnExportCsv");
+    if (csvBtn) csvBtn.addEventListener("click", exportCsvNow);
+    const jsonBtn = document.getElementById("btnExportJson");
+    if (jsonBtn) jsonBtn.addEventListener("click", exportJsonNow);
+  }
+
+  // ---------------- 输入识别与事件绑定 ----------------
+  function detectInputKind(q) {
+    const s = q.trim();
+    if (!s) return { kind: "", label: "等待输入" };
+    if (/^0x[0-9a-fA-F]{64}$/.test(s)) return { kind: "evm_tx", label: "识别为：EVM 交易哈希（66位）" };
+    if (/^[0-9a-fA-F]{64}$/.test(s)) return { kind: "tron_tx", label: "识别为：波场 TRON 交易哈希（64位）" };
+    if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(s)) return { kind: "address", label: "识别为：波场 TRON 钱包地址" };
+    if (/^0x[0-9a-fA-F]{40}$/.test(s)) return { kind: "address", label: "识别为：EVM 钱包地址" };
+    if (s.includes("_") && s.length >= 12) return { kind: "order_id", label: "识别为：Bridgers 订单号 (orderId)" };
+    return { kind: "order_id", label: "将按 Bridgers 订单号 (orderId) 尝试查询" };
+  }
+
+  function setStatus(type, msg) {
+    const el = document.getElementById("statusBanner");
+    el.className = `status-banner show ${type}`;
+    el.textContent = msg;
+  }
+
+  async function runQuery() {
+    const q = document.getElementById("queryInput").value.trim();
+    if (!q) {
+      setStatus("err", "请先粘贴交易哈希、钱包地址或 Bridgers 订单号。");
+      return;
+    }
+    const btn = document.getElementById("searchBtn");
+    btn.disabled = true;
+    btn.textContent = "查询中...";
+    document.getElementById("resultRoot").innerHTML = "";
+    try {
+      const { kind } = detectInputKind(q);
+      const rawSrc = document.getElementById("sourceInput").value.trim();
+      const sources = rawSrc ? rawSrc.split(",").map(s => s.trim()).filter(Boolean) : null;
+      const chain = document.getElementById("chainSelect").value || null;
+      const limit = Number(document.getElementById("limitSelect").value || 20);
+      const equip = document.getElementById("equipInput").value.trim() || null;
+
+      let res;
+      if (kind === "tron_tx") res = await queryTronTx(q);
+      else if (kind === "evm_tx") res = await queryEvmTx(q, chain);
+      else if (kind === "address") res = await queryAddressOrders(q, sources, equip, limit);
+      else res = await queryOrderId(q);
+      renderResult(res);
+    } catch (e) {
+      setStatus("err", `查询发生异常：${String(e.message || e)}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "立即查询";
+    }
+  }
+
+  const inputEl = document.getElementById("queryInput");
+  inputEl.addEventListener("input", () => {
+    document.getElementById("detectedHint").textContent = detectInputKind(inputEl.value).label;
+  });
+  inputEl.addEventListener("keydown", e => { if (e.key === "Enter") runQuery(); });
+  document.getElementById("searchBtn").addEventListener("click", runQuery);
+  document.getElementById("clearBtn").addEventListener("click", () => {
+    inputEl.value = "";
+    document.getElementById("resultRoot").innerHTML = "";
+    document.getElementById("statusBanner").className = "status-banner";
+    document.getElementById("detectedHint").textContent = "等待输入";
+    inputEl.focus();
+  });
+
+  // 深色/浅色主题切换
+  const themeBtn = document.getElementById("themeBtn");
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    themeBtn.textContent = t === "dark" ? "浅色模式" : "深色模式";
+    try { localStorage.setItem("ccv_theme", t); } catch {}
+  }
+  const savedTheme = (() => { try { return localStorage.getItem("ccv_theme"); } catch { return null; } })();
+  if (savedTheme === "dark") applyTheme("dark");
+  themeBtn.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    applyTheme(cur);
+  });
+})();
+</script>
+</body>
+</html>
