@@ -862,18 +862,33 @@
   }
 
   // ---------------- 网络请求 ----------------
-  async function fetchJson(url, options = {}, timeoutMs = 15000) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const resp = await fetch(url, { ...options, signal: ctrl.signal });
-      if (!resp.ok) return { _error: `HTTP ${resp.status}` };
-      return await resp.json();
-    } catch (e) {
-      return { _error: e.name === "AbortError" ? "请求超时" : String(e.message || e) };
-    } finally {
-      clearTimeout(timer);
+  function sleepMs(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  async function fetchJson(url, options = {}, timeoutMs = 15000, maxRetries = 2) {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const resp = await fetch(url, { ...options, signal: ctrl.signal });
+        clearTimeout(timer);
+        if (resp.status === 429 && attempt < maxRetries) {
+          await sleepMs(850 * (attempt + 1));
+          continue;
+        }
+        if (!resp.ok) return { _error: `HTTP ${resp.status}`, _status: resp.status };
+        return await resp.json();
+      } catch (e) {
+        clearTimeout(timer);
+        if (attempt < maxRetries && e.name !== "AbortError") {
+          await sleepMs(600 * (attempt + 1));
+          continue;
+        }
+        return { _error: e.name === "AbortError" ? "请求超时" : String(e.message || e) };
+      }
     }
+    return { _error: "请求失败" };
   }
 
   function postJson(url, body, timeoutMs = 15000) {
@@ -921,39 +936,71 @@
     return { match: null, triedSources: uniq };
   }
 
+  async function fetchTronTrc20Inflows(dest, t1, t2) {
+    const rGrid = await fetchJson(`https://api.trongrid.io/v1/accounts/${dest}/transactions/trc20?only_to=true&min_timestamp=${t1}&max_timestamp=${t2}&limit=50`);
+    if (rGrid && !rGrid._error && Array.isArray(rGrid.data)) {
+      return rGrid.data.map(t => ({
+        hash: t.transaction_id || "",
+        from: t.from || "",
+        to: t.to || dest,
+        ts: Number(t.block_timestamp || 0),
+        value: t.value || "0",
+        symbol: String((t.token_info && t.token_info.symbol) || "TRC20"),
+        decimals: Number((t.token_info && t.token_info.decimals) ?? 6)
+      }));
+    }
+    // TronGrid 限流或异常时自动降级到 TronScan 公开接口
+    const rScan = await fetchJson(`https://apilist.tronscanapi.com/api/token_trc20/transfers?relatedAddress=${dest}&start_timestamp=${t1}&end_timestamp=${t2}&limit=50`);
+    if (rScan && !rScan._error && Array.isArray(rScan.token_transfers)) {
+      return rScan.token_transfers
+        .filter(t => t.to_address === dest)
+        .map(t => ({
+          hash: t.transaction_id || "",
+          from: t.from_address || "",
+          to: t.to_address || dest,
+          ts: Number(t.block_ts || 0),
+          value: t.quant || "0",
+          symbol: String((t.tokenInfo && t.tokenInfo.tokenAbbr) || "TRC20"),
+          decimals: Number((t.tokenInfo && t.tokenInfo.tokenDecimal) ?? 6)
+        }));
+    }
+    return [];
+  }
+
   async function findTronDestinationPayouts(dest, bts, targetAsset, minRetRaw) {
     if (!dest || !bts || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(dest)) return [];
     const t1 = Number(bts);
     const t2 = Number(bts) + 30 * 60 * 1000;
-    const [rTrc20, rInt, rTrx] = await Promise.all([
-      fetchJson(`https://api.trongrid.io/v1/accounts/${dest}/transactions/trc20?only_to=true&min_timestamp=${t1}&max_timestamp=${t2}&limit=50`),
+    const wantSym = extractBaseSymbol(targetAsset);
+    const needTrxNormal = !wantSym || wantSym === "TRX";
+    const [trc20List, rInt, rTrx] = await Promise.all([
+      fetchTronTrc20Inflows(dest, t1, t2),
       fetchJson(`https://apilist.tronscanapi.com/api/internal-transaction?address=${dest}&start_timestamp=${t1}&end_timestamp=${t2}&limit=30`),
-      fetchJson(`https://api.trongrid.io/v1/accounts/${dest}/transactions?only_to=true&min_timestamp=${t1}&max_timestamp=${t2}&limit=30`)
+      needTrxNormal
+        ? fetchJson(`https://api.trongrid.io/v1/accounts/${dest}/transactions?only_to=true&min_timestamp=${t1}&max_timestamp=${t2}&limit=30`)
+        : Promise.resolve({ data: [] })
     ]);
 
-    const wantSym = extractBaseSymbol(targetAsset);
     const directHits = [];
     const candidateHits = [];
     const seen = new Set();
 
     // 1. TRC20 到账（如 Bridgers 合约 withdraw 发放 USDT(TRC20)）
-    for (const t of (rTrc20 && rTrc20.data) || []) {
-      const h = t.transaction_id || "";
+    for (const t of trc20List) {
+      const h = t.hash;
       if (!h || seen.has(h)) continue;
-      const fromAddr = t.from || "";
-      const ti = t.token_info || {};
-      const sym = String(ti.symbol || "TRC20");
-      const decN = Number(ti.decimals ?? 6);
+      const fromAddr = t.from;
+      const sym = t.symbol;
       const valBig = BigInt(t.value || "0");
-      const amtStr = formatUnitsBigInt(valBig, decN);
-      const deltaSec = Math.round((Number(t.block_timestamp || 0) - t1) / 1000);
+      const amtStr = formatUnitsBigInt(valBig, t.decimals);
+      const deltaSec = Math.round((t.ts - t1) / 1000);
       const knownLabel = TRON_BRIDGERS_KNOWN_SENDERS[fromAddr] || "";
       if (knownLabel) {
         seen.add(h);
         directHits.push({
           matchType: "TRON_BRIDGERS_PAYOUT_MATCH",
           confidence: "HIGH",
-          time: fmtTsMs(Number(t.block_timestamp || 0)),
+          time: fmtTsMs(t.ts),
           deltaSec,
           deltaDir: "after",
           from: fromAddr,
@@ -971,7 +1018,7 @@
           candidateHits.push({
             matchType: "TRON_DESTINATION_INFLOW_CANDIDATE",
             confidence: "CANDIDATE",
-            time: fmtTsMs(Number(t.block_timestamp || 0)),
+            time: fmtTsMs(t.ts),
             deltaSec,
             deltaDir: "after",
             from: fromAddr,
@@ -1049,9 +1096,9 @@
     if (!rcpt || !bts || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(rcpt)) return [];
     const t1 = Number(bts) - 30 * 60 * 1000;
     const t2 = Number(bts) + 60 * 1000;
-    const [rOut, rSwapTrc20] = await Promise.all([
+    const [rOut, swapTrc20List] = await Promise.all([
       fetchJson(`https://api.trongrid.io/v1/accounts/${rcpt}/transactions?only_from=true&min_timestamp=${t1}&max_timestamp=${t2}&limit=50`),
-      fetchJson(`https://api.trongrid.io/v1/accounts/${TRON_BRIDGERS_SWAP_WALLET}/transactions/trc20?only_to=true&min_timestamp=${t1}&max_timestamp=${t2}&limit=50`)
+      fetchTronTrc20Inflows(TRON_BRIDGERS_SWAP_WALLET, t1, t2)
     ]);
     const hits = [];
     const seen = new Set();
@@ -1107,25 +1154,22 @@
     }
 
     // 2. 排查前 30 分钟内同地址向 BridgersSwap（THDghuD2...）直转 TRC20
-    for (const t of (rSwapTrc20 && rSwapTrc20.data) || []) {
+    for (const t of swapTrc20List) {
       if (t.from !== rcpt) continue;
-      const h = t.transaction_id || "";
+      const h = t.hash;
       if (!h || seen.has(h)) continue;
       seen.add(h);
-      const ti = t.token_info || {};
-      const decN = Number(ti.decimals ?? 6);
-      const ts = Number(t.block_timestamp || 0);
       hits.push({
         matchType: "TRON_SAME_CHAIN_BRIDGERSSWAP",
         confidence: "HIGH",
-        time: fmtTsMs(ts),
-        deltaSec: Math.round((Number(bts) - ts) / 1000),
+        time: fmtTsMs(t.ts),
+        deltaSec: Math.round((Number(bts) - t.ts) / 1000),
         deltaDir: "before",
         from: t.from,
         to: TRON_BRIDGERS_SWAP_WALLET,
         toLabel: "BridgersSwap",
-        asset: ti.symbol || "TRC20",
-        amount: formatUnitsBigInt(BigInt(t.value || "0"), decN),
+        asset: t.symbol || "TRC20",
+        amount: formatUnitsBigInt(BigInt(t.value || "0"), t.decimals),
         hash: h
       });
     }
