@@ -445,12 +445,20 @@
     "TPwezUWpEGmFBENNWJHwXHRG1D2NCEEt5s": "Bridgers TRON 路由合约 (v1)",
     "TJ4KeiGTvTX4wRUgLARiwr8rGLaurmVkdZ": "Bridgers TRON 主合约 (v2/出币合约)"
   };
-  const TRON_BRIDGERS_SWAP_WALLET = "THDghuD2M8ZSCZGLEufGMXaB13D4zeCfxu";
+  const TRON_BRIDGERS_SWAP_WALLETS = {
+    "THDghuD2M8ZSCZGLEufGMXaB13D4zeCfxu": "BridgersSwap 同链/免授权收款地址 #1",
+    "TU4HyutCbXg4K6Gad8u3qYHMCVS6t7LXVk": "BridgersSwap 同链/免授权收款地址 #2"
+  };
+  const TRON_BRIDGERS_ADMINS = {
+    "THrUA7FojKa8ypwJ77mQZUc23RADWeUVCx": "Bridgers v2 官方合约管理员 / 自动出币执行地址（非个人用户地址）",
+    "TTrzEDXhgDD8f2jmV47NdUE4EQ8bHv8ip2": "Bridgers v1 官方合约管理员 / 自动出币执行地址（非个人用户地址）"
+  };
   const TRON_BRIDGERS_POOL_WALLET = "TRtYxBQ3r3efJVpiroKrtpVYQ9VfCAVKqh";
   const TRON_BRIDGERS_KNOWN_SENDERS = {
     "TPwezUWpEGmFBENNWJHwXHRG1D2NCEEt5s": "Bridgers TRON 路由合约 (v1)",
     "TJ4KeiGTvTX4wRUgLARiwr8rGLaurmVkdZ": "Bridgers TRON 主合约 (v2)",
-    "THDghuD2M8ZSCZGLEufGMXaB13D4zeCfxu": "BridgersSwap 收款/热钱包",
+    "THDghuD2M8ZSCZGLEufGMXaB13D4zeCfxu": "BridgersSwap 收款/热钱包 #1",
+    "TU4HyutCbXg4K6Gad8u3qYHMCVS6t7LXVk": "BridgersSwap 收款/热钱包 #2",
     "TRtYxBQ3r3efJVpiroKrtpVYQ9VfCAVKqh": "Bridgers TRON 流动性归集钱包"
   };
   const EVM_BRIDGERS_CONTRACTS = {
@@ -936,28 +944,29 @@
     return { match: null, triedSources: uniq };
   }
 
-  async function fetchTronTrc20Inflows(dest, t1, t2) {
+  async function fetchTronTrc20Inflows(dest, t1, t2, direction = "to") {
     // 优先使用 TronScan 公开接口（免 Key 且不易触发 429），异常时降级至 TronGrid
     const rScan = await fetchJson(`https://apilist.tronscanapi.com/api/token_trc20/transfers?relatedAddress=${dest}&start_timestamp=${t1}&end_timestamp=${t2}&limit=50`);
     if (rScan && !rScan._error && Array.isArray(rScan.token_transfers)) {
       return rScan.token_transfers
-        .filter(t => t.to_address === dest)
+        .filter(t => (direction === "from" ? t.from_address === dest : t.to_address === dest))
         .map(t => ({
           hash: t.transaction_id || "",
           from: t.from_address || "",
-          to: t.to_address || dest,
+          to: t.to_address || "",
           ts: Number(t.block_ts || 0),
           value: t.quant || "0",
           symbol: String((t.tokenInfo && t.tokenInfo.tokenAbbr) || "TRC20"),
           decimals: Number((t.tokenInfo && t.tokenInfo.tokenDecimal) ?? 6)
         }));
     }
-    const rGrid = await fetchJson(`https://api.trongrid.io/v1/accounts/${dest}/transactions/trc20?only_to=true&min_timestamp=${t1}&max_timestamp=${t2}&limit=50`);
+    const dirParam = direction === "from" ? "only_from=true" : "only_to=true";
+    const rGrid = await fetchJson(`https://api.trongrid.io/v1/accounts/${dest}/transactions/trc20?${dirParam}&min_timestamp=${t1}&max_timestamp=${t2}&limit=50`);
     if (rGrid && !rGrid._error && Array.isArray(rGrid.data)) {
       return rGrid.data.map(t => ({
         hash: t.transaction_id || "",
         from: t.from || "",
-        to: t.to || dest,
+        to: t.to || "",
         ts: Number(t.block_timestamp || 0),
         value: t.value || "0",
         symbol: String((t.token_info && t.token_info.symbol) || "TRC20"),
@@ -1139,9 +1148,9 @@
     if (!rcpt || !bts || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(rcpt)) return [];
     const t1 = Number(bts) - 30 * 60 * 1000;
     const t2 = Number(bts) + 60 * 1000;
-    const [outList, swapTrc20List] = await Promise.all([
+    const [outList, rcptTrc20OutList] = await Promise.all([
       fetchTronAccountTxs(rcpt, t1, t2, "from"),
-      fetchTronTrc20Inflows(TRON_BRIDGERS_SWAP_WALLET, t1, t2)
+      fetchTronTrc20Inflows(rcpt, t1, t2, "from")
     ]);
     const hits = [];
     const seen = new Set();
@@ -1176,7 +1185,7 @@
             hash: h
           });
         }
-      } else if (tx.ctype === "TransferContract" && cAddr === TRON_BRIDGERS_SWAP_WALLET && tx.amount !== undefined) {
+      } else if (tx.ctype === "TransferContract" && TRON_BRIDGERS_SWAP_WALLETS[cAddr] && tx.amount !== undefined) {
         seen.add(h);
         hits.push({
           matchType: "TRON_SAME_CHAIN_BRIDGERSSWAP_TRX",
@@ -1185,7 +1194,7 @@
           deltaSec: Math.round((Number(bts) - ts) / 1000),
           deltaDir: "before",
           from: rcpt,
-          to: TRON_BRIDGERS_SWAP_WALLET,
+          to: cAddr,
           toLabel: "BridgersSwap",
           asset: "TRX",
           amount: formatUnitsBigInt(BigInt(tx.amount), 6),
@@ -1194,9 +1203,9 @@
       }
     }
 
-    // 2. 排查前 30 分钟内同地址向 BridgersSwap（THDghuD2...）直转 TRC20
-    for (const t of swapTrc20List) {
-      if (t.from !== rcpt) continue;
+    // 2. 排查前 30 分钟内同地址转出至已知 BridgersSwap 收款地址（THDghuD2... / TU4HyutC...）的 TRC20（查收款方自身转出，不受热点钱包高并发截断影响）
+    for (const t of rcptTrc20OutList) {
+      if (t.from !== rcpt || !TRON_BRIDGERS_SWAP_WALLETS[t.to]) continue;
       const h = t.hash;
       if (!h || seen.has(h)) continue;
       seen.add(h);
@@ -1207,7 +1216,7 @@
         deltaSec: Math.round((Number(bts) - t.ts) / 1000),
         deltaDir: "before",
         from: t.from,
-        to: TRON_BRIDGERS_SWAP_WALLET,
+        to: t.to,
         toLabel: "BridgersSwap",
         asset: t.symbol || "TRC20",
         amount: formatUnitsBigInt(BigInt(t.value || "0"), t.decimals),
@@ -1233,13 +1242,13 @@
       const txid = tx.hash;
       const bts = tx.ts;
       if (tx.ctype === "TransferContract") {
-        if (tx.target === TRON_BRIDGERS_SWAP_WALLET && tx.amount !== undefined) {
+        if (TRON_BRIDGERS_SWAP_WALLETS[tx.target] && tx.amount !== undefined) {
           hits.push({
             direction: "OUT_DIRECT_BRIDGERSSWAP",
             time: fmtTsMs(bts),
             hash: txid,
             to: tx.target,
-            toLabel: "BridgersSwap 同链/免授权收款地址",
+            toLabel: TRON_BRIDGERS_SWAP_WALLETS[tx.target],
             fromToken: "TRX",
             fromAmount: formatUnitsBigInt(BigInt(tx.amount), 6)
           });
@@ -1275,14 +1284,14 @@
         hits.push(item);
       } else if (cAddr === TRON_USDT && dhex.toLowerCase().startsWith("a9059cbb") && dhex.length >= 136) {
         const rcpt = hexToTronBase58("41" + dhex.slice(32, 72));
-        if (rcpt === TRON_BRIDGERS_SWAP_WALLET) {
+        if (TRON_BRIDGERS_SWAP_WALLETS[rcpt]) {
           const amt = formatUnitsBigInt(BigInt("0x" + dhex.slice(72, 136)), 6);
           hits.push({
             direction: "OUT_DIRECT_BRIDGERSSWAP",
             time: fmtTsMs(bts),
             hash: txid,
             to: rcpt,
-            toLabel: "BridgersSwap 同链/免授权收款地址",
+            toLabel: TRON_BRIDGERS_SWAP_WALLETS[rcpt],
             fromToken: "USDT(TRC20)",
             fromAmount: amt
           });
@@ -1486,7 +1495,7 @@
       const rcpt = hexToTronBase58("41" + dhex.slice(32, 72));
       const amt = formatUnitsBigInt(BigInt("0x" + dhex.slice(72, 136)), 6);
       out.decoded = { method: "TRC20.transfer", from: owner, to: rcpt, asset: "USDT(TRC20)", amount: amt };
-      if (rcpt === TRON_BRIDGERS_SWAP_WALLET) {
+      if (TRON_BRIDGERS_SWAP_WALLETS[rcpt]) {
         out.role = "TRON_BRIDGERSSWAP_DIRECT_INBOUND";
         setStatus("info", "已识别为 BridgersSwap 免授权闪兑输入端，正在顺查后 30 分钟波场出币交易...");
         out.counterparts = await findTronDestinationPayouts(owner, bts, "", null);
@@ -1499,7 +1508,7 @@
     // 4. 普通 TRX 转账（含直转 BridgersSwap）
     if (ctype === "TransferContract" && val.amount !== undefined) {
       out.decoded = { method: "TRX.transfer", from: owner, to: target, asset: "TRX", amount: formatUnitsBigInt(BigInt(val.amount), 6) };
-      if (target === TRON_BRIDGERS_SWAP_WALLET) {
+      if (TRON_BRIDGERS_SWAP_WALLETS[target]) {
         out.role = "TRON_BRIDGERSSWAP_DIRECT_INBOUND";
         setStatus("info", "已识别为 BridgersSwap 原生 TRX 免授权闪兑输入端，正在顺查后 30 分钟波场出币交易...");
         out.counterparts = await findTronDestinationPayouts(owner, bts, "", null);
@@ -1773,7 +1782,7 @@
         ["区块高度 / 状态", `${escHtml(res.blockNumber ?? "-")} ｜ <span class="badge ${res.status === "SUCCESS" ? "ok" : "warn"}">${escHtml(res.status)}</span>`],
         ["上链时间", escHtml(res.time)],
         ["识别角色", `<span class="badge info">${escHtml(res.role)}</span> <span class="meta-line">${escHtml(roleDesc)}</span>`],
-        ["发起地址 (owner)", renderHashWithCopy(res.owner, `https://tronscan.org/#/address/${res.owner}`)],
+        ["发起地址 (owner)", renderHashWithCopy(res.owner, `https://tronscan.org/#/address/${res.owner}`) + (TRON_BRIDGERS_ADMINS[res.owner] ? `<div class="meta-line"><span class="badge warn" style="margin-top:4px;">${escHtml(TRON_BRIDGERS_ADMINS[res.owner])}</span></div>` : "")],
         ["目标合约 / 地址", renderHashWithCopy(res.target, `https://tronscan.org/#/address/${res.target}`) + (TRON_BRIDGERS_KNOWN_SENDERS[res.target] ? `<div class="meta-line">${escHtml(TRON_BRIDGERS_KNOWN_SENDERS[res.target])}</div>` : "")],
         ["交易构造窗口", res.expMinusTs !== null ? `${escHtml(res.expMinusTs)} 秒（expiration - timestamp）` : "-"]
       ];
@@ -1922,7 +1931,7 @@
             <div class="section-head"><h2>交易转账解码</h2></div>
             <div class="kv-grid">
               <div class="kv-item"><div class="k">发送方</div><div class="v">${renderHashWithCopy(res.decoded.from, `https://tronscan.org/#/address/${res.decoded.from}`)}</div></div>
-              <div class="kv-item"><div class="k">接收方</div><div class="v">${renderHashWithCopy(res.decoded.to, `https://tronscan.org/#/address/${res.decoded.to}`)}${res.decoded.to === TRON_BRIDGERS_SWAP_WALLET ? `<div class="meta-line">BridgersSwap 同链/免授权收款地址</div>` : ""}</div></div>
+              <div class="kv-item"><div class="k">接收方</div><div class="v">${renderHashWithCopy(res.decoded.to, `https://tronscan.org/#/address/${res.decoded.to}`)}${TRON_BRIDGERS_SWAP_WALLETS[res.decoded.to] ? `<div class="meta-line">${escHtml(TRON_BRIDGERS_SWAP_WALLETS[res.decoded.to])}</div>` : ""}</div></div>
               <div class="kv-item"><div class="k">资产与金额</div><div class="v"><strong>${escHtml(res.decoded.amount)} ${escHtml(res.decoded.asset)}</strong></div></div>
             </div>
           </div>`;
@@ -1946,7 +1955,7 @@
               </div>`).join("")}
           </div>`;
       } else if (res.role === "TRON_BRIDGERS_PAYOUT") {
-        cpBlock = `<div class="card"><div class="section-head"><h2>波场同链输入端反查</h2></div><div class="meta-line">前 30 分钟内未发现同地址在波场端向 Bridgers 合约（TPwezU... / TJ4Kei...）或 BridgersSwap（${TRON_BRIDGERS_SWAP_WALLET}）发起输入，该笔更可能由其他公链跨链进入，或由波场其他地址发起跨地址闪兑。</div></div>`;
+        cpBlock = `<div class="card"><div class="section-head"><h2>波场同链输入端反查</h2></div><div class="meta-line">前 30 分钟内未发现同地址在波场端向 Bridgers 合约（TPwezU... / TJ4Kei...）或已知 BridgersSwap 收款地址（${Object.keys(TRON_BRIDGERS_SWAP_WALLETS).join(" / ")}）发起输入，该笔更可能由其他公链跨链进入，或由波场其他地址发起跨地址闪兑。</div></div>`;
       }
 
       const apiBlock = res.apiMatch
